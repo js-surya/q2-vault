@@ -102,8 +102,54 @@ service, and for the makers of those apps. Playback never waits on it: there is 
 
 ## For app makers
 
+For Q2 Pod 1.9.6, an app that stores its own logins in Vault adds `needs=vault` to its manifest.
+Use Vault q2-v0.3 or later for the firmware's scrobbling integration. Existing card-app clients keep
+the same Q2VAULT/1 protocol.
+
+### Manifest and app identity
+
+For an app whose id is `example`, install the running binary as `/mnt/mmc/.example/q2-example` and
+add this to `/mnt/mmc/.example/q2app` alongside its other settings:
+
+```ini
+name=Example
+needs=vault
+```
+
+`needs=vault` is the released dependency key in 1.9.6. Keep it when updating existing apps, including
+Tailscale. The App Store can install the dependency with your app, and the firmware starts installed
+dependencies before launching it. It follows one level of dependencies and accepts up to four valid,
+comma-separated app ids. List Vault directly even if another dependency also needs it. Launching a
+dependency does not wait for its socket to become ready; use the client's startup retry below.
+
+Your app does not need `root=1` just to use Vault. Keep your existing network, row and other manifest
+settings. Start the real card binary from your launcher and maintain `/tmp/q2-example` with a live
+launcher pid, removing it on exit. Vault uses that pid file when deciding whether a client is still
+running. Calling from an interpreter or a shell tool identifies that interpreter or tool, not your
+app, and is refused.
+
+The app id must be 1–15 lowercase letters, digits or hyphens, and must match both its folder and binary
+name. `vault` and `q2pod` are reserved. Requests carry no app id: Vault identifies the running binary
+through the kernel and `/proc`, so an app reads and writes only its own entry. Keep your id stable
+across updates to keep using the same saved login.
+
+These similarly named settings have different jobs:
+
+| Setting | Where it belongs | Purpose |
+|---|---|---|
+| `needs=vault` | A client app's `q2app` | Starts Vault before the app; valid in firmware 1.9.6 |
+| `secrets=1` with `root=1` | Vault's own `q2app` | Lets firmware discover a provider for Q2 Pod's scrobbling credentials |
+| `SECRETS=1` | A migrated service section in `.scrobble.ini` | Tells the firmware to retrieve that service's account credentials from the provider |
+
+Client apps using Vault do not add the provider's `secrets=1` flag or edit `.scrobble.ini`. The old
+`VAULT=1` development-firmware marker is not the released scrobbling marker; it never replaces
+`needs=vault` in a client manifest.
+
+### Client and startup
+
 The `vault` package is Linux only, uses only the standard library, and can be copied as is (the `vault/`
-directory). Elsewhere every call that reaches the socket returns `ErrNotVault`.
+directory, without its test files). Import it from your own module after copying it, for example
+`your-module/internal/vault`. Elsewhere every call that reaches the socket returns `ErrNotVault`.
 
 ```go
 secret, err := vault.Get()
@@ -124,21 +170,46 @@ secret, err := vault.Get()
 | `ErrNone` | nothing saved | sign in, then `Put` the token |
 | `ErrCardAway` | the card is not mounted | keep what you hold in memory; ask again later |
 | `ErrNoVault`, `ErrUnavailable` | no Vault, the Vault not running now, or it closed the connection with no answer (temporary) | use your own plain file as before; don't migrate; try the Vault (and a pending `Delete`) again later |
-| `ErrNotVault` | something else owns the socket | use your own plain file, warn, and never migrate into it or delete the plain file |
+| `ErrNotVault` | the socket peer is not root, or its identity could not be checked | use your own plain file, warn, and never migrate into it or delete the plain file |
 | `ErrRefused`, `ErrTooLarge`, `ErrBadRequest` | a bug, or an app the Vault doesn't know | don't retry |
 
-- **`q2app`:** add `needs=vault` for Q2 Pod 1.9.6 and later. Older firmware ignores the key. An app
-  works unchanged where no Vault is installed.
-- **Moving a plain file in:** at start, with a Vault and an old plain login file, `Put` its contents, `Get`
-  them back and compare exact bytes with the file, and only then delete the plain file. If anything fails,
-  leave the plain file alone.
-- **Advice:** keep tokens, not passwords. Sign Out calls `Delete`. Call `prctl(PR_SET_DUMPABLE, 0)` at
-  start so other uid 1000 apps can't read the app's memory.
+### Saving, migrating and signing out
+
+- **Save account credentials:** keep reusable session keys or tokens rather than passwords when the
+  service supports them. One app has one opaque entry, so encode multiple account fields in one
+  versioned body. `Put` replaces the whole entry; it does not merge fields. The total encoded body
+  must fit in 16 KB. Never log credentials or pass them through command-line arguments.
+- **Move an existing plain file in:** read its bytes, `Put` them, `Get` them back and compare exact
+  bytes, then delete the plain file only after all three steps succeed. Check deletion errors too.
+  If saving, reading or comparing fails, keep the original file. If there is no old file, try `Get`
+  before asking the user to sign in. Do not overwrite a saved login merely because Vault is temporarily
+  unavailable.
+- **Sign out:** call `Delete` and clear your in-memory login and any plain fallback copy. A temporary
+  failure does not mean the sealed login was deleted. Record a pending deletion in your app's own
+  state, retry when Vault is available, and complete it before accepting an old sealed login again.
+- **Handle lifecycle changes:** keep the current login in memory while playing. When the card is away
+  or Vault is unavailable, retry later. USB storage and shutdown stop card apps; older firmware
+  ignores `needs=` and relies on Vault's Wi-Fi startup or its row. Do not launch the root Vault from
+  your unprivileged app or change its socket permissions.
+- **Reduce exposure:** call `prctl(PR_SET_DUMPABLE, 0)` at start so other uid 1000 apps cannot read
+  your memory. The client verifies the socket peer is root before sending credentials. For other
+  languages, verify the peer uid with `SO_PEERCRED` before sending anything.
+
+For firmware scrobbling, 1.9.6 keeps Last.fm's `API_KEY` and `API_SECRET` in `.scrobble.ini` for
+linking and signed API calls. Its session key (or password) and the ListenBrainz token go into Vault.
+After a successful manual upload saves and verifies the credentials, the firmware can offer to remove
+the plain account credentials from the card; it keeps the API pair, settings and `SECRETS=1` markers.
+That firmware flow is separate from your app's own migration and Sign Out handling.
+
+The released dependency and provider behavior is defined in Q2 Pod 1.9.6's
+[card-app launcher](https://github.com/DiamondBond/q2-pod/blob/1.9.6/patch/addon.c),
+[secrets client](https://github.com/DiamondBond/q2-pod/blob/1.9.6/patch/secrets.c), and
+[scrobbler](https://github.com/DiamondBond/q2-pod/blob/1.9.6/patch/scrobble.c).
 
 ### The protocol: Q2VAULT/1
 
-For apps not written in Go. Connect to `/tmp/q2-vault.sock` (check first that its owner is root). One
-request per connection: write the request, shut down your write side, read the answer until it closes.
+For apps not written in Go. Connect to `/tmp/q2-vault.sock` and verify the connected peer is root
+with `SO_PEERCRED` before sending a request. One request per connection: write the request, shut down your write side, read the answer until it closes.
 Lines end in `\n`; a body follows the second line as raw bytes.
 
 ```
