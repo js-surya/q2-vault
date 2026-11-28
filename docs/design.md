@@ -1,6 +1,6 @@
 # Vault: a card app that keeps other card apps' logins sealed — Design
 
-_2026-11-25 · for Q2 Pod, as a card app_
+_2026-11-28 · for Q2 Pod, as a card app_
 
 ## Intent
 
@@ -29,7 +29,7 @@ belongs to.
 
 - Protection against a root shell or a dump of the internal flash: the X2000 exposes no hardware key.
 - Isolating card apps from each other completely: they share uid 1000 (see Limits).
-- The firmware's own logins (`.scrobble.ini`): they need firmware code; a separate issue.
+- Firmware logins other than scrobbling: Wi-Fi, TIDAL, Bluetooth and `q2remote.key` stay in firmware storage.
 - Encrypting music, settings or caches. A PIN lock.
 
 ## Anti-goals
@@ -60,7 +60,7 @@ belongs to.
 | **A `root=1` card app serving each app its own login over a Unix socket** | **Chosen**: no firmware code; apps need no crypto |
 | One shared vault file | Rejected: two apps saving at once collide; damage loses every login |
 | Start the Vault only with `wifi=1` | Kept only as a fallback: logins then need Wi-Fi |
-| **Start it with the app that needs it (`needs=`)** | **Chosen**, pending DiamondBond: works offline too |
+| **Start it with the app that needs it (`needs=`)** | **Chosen**, supported in Q2 Pod 1.9.6: works offline too |
 | The app starts the Vault itself | Impossible: started by a uid 1000 app, it wouldn't be root |
 
 ## Design
@@ -80,7 +80,7 @@ The sealed files are in `.q2vault/`, **not** in the app's own folder `.vault/`: 
 on `.vault/`, and must never touch the logins. The firmware ignores `.q2vault/` (no `q2app` in it), and Q2 Pod's
 Wi-Fi transfer refuses every dot-folder.
 
-`q2app`: `name=Vault`, `root=1`, `row=library`, `wifi=1`.
+`q2app`: `name=Vault`, `root=1`, `row=library`, `wifi=1`, `secrets=1`.
 
 ### Keys and sealing
 
@@ -120,7 +120,10 @@ answer:   Q2VAULT/1\n<status>\n[body]    status: ok | none | refused | too-large
 
 1. The kernel's peer credentials on the socket give the caller's pid (it can't be faked).
 2. `/proc/<pid>/exe` must be `/mnt/mmc/.<id>/q2-<id>`, with `<id>` a valid card app id and the same id twice. The
-   id names the entry. Anything else, the Vault's own binary included, is `refused`.
+   id names the entry. Q2 Pod’s `/release/bin/demo`, with uid 0 from the kernel’s peer credentials, instead
+   uses the reserved id `q2pod`; a card app cannot claim it. Anything else, the Vault’s own binary included,
+   is `refused`. The caller must share the Vault’s mount namespace when available, and its running inode
+   must match the executable on disk (card apps updated while running may have a deleted executable).
 3. A caller can only reach its own `<id>.sealed`: the request carries no app name.
 
 ### Lifecycle
@@ -150,7 +153,8 @@ The App Store deletes an app's folder, not `.q2vault/<id>.sealed`. At each start
 file's `.<id>/q2-<id>`. A missing one is written to `state.json` with today's date, shown on the page as
 "(not installed)", and deleted once it's still missing 7 days later. Not at once: an App Store update moves an
 app's files briefly, a swapped card makes every app look missing, and a same-day reinstall should keep the login.
-An app that's back is taken off the list.
+An app that's back is taken off the list. The reserved `q2pod` entry is always treated as installed;
+it has no card app folder and is never deleted as an orphan.
 
 ### The page (Library → Apps → Vault)
 
@@ -174,17 +178,29 @@ Vault
 
 - **Client**: a Go package, `vault.Get() ([]byte, error)`, `vault.Put([]byte) error`, `vault.Delete()`,
   with `vault.ErrNoVault` when no Vault is installed, and the 5 s retry. Other languages: the protocol above.
-- **`q2app`:** `needs=vault` (when the firmware has it).
+- **`q2app`:** `needs=vault` (Q2 Pod 1.9.6 and later; older firmware ignores it).
 - **Moving in:** at start, with a Vault and an old plain file: `put` its contents, `get` and compare, then delete
   the plain file. With no Vault, keep using the plain file.
 - **Advice:** keep tokens, not passwords; Sign Out calls `delete`; call `prctl(PR_SET_DUMPABLE, 0)` at start so
   other uid 1000 apps can't read its memory.
 
-### The firmware ask (DiamondBond's call)
+### Firmware integration (Q2 Pod 1.9.6)
 
 `needs=a[,b]` in `q2app`: the App Store installs the needed apps with it (asking first), and the launcher starts
 each needed app that isn't running before starting the app. Generic: nothing names the Vault. Older firmware
 ignores it; the Vault still works through `wifi=1` and its row.
+
+The firmware discovers a root card app with `secrets=1` and starts it before a scrobble upload. It uses
+Q2VAULT/1 on `/tmp/q2-<id>.sock`; the Vault stores its opaque credential body as `q2pod.sealed` and
+shows **Q2 Pod (scrobbling)** on its page. After a successful upload, the firmware saves and reads back
+the credentials before offering to remove them from `.scrobble.ini`. The sealed copy holds the
+ListenBrainz token and Last.fm username and session key (or password until a session key replaces it).
+Last.fm’s API key and secret stay in the configuration file.
+
+Firmware references: [1.9.6 release](https://github.com/DiamondBond/q2-pod/releases/tag/1.9.6),
+[card app integration](https://github.com/DiamondBond/q2-pod/blob/1.9.6/patch/addon.c),
+[secrets protocol](https://github.com/DiamondBond/q2-pod/blob/1.9.6/patch/secrets.c),
+and [scrobbling migration](https://github.com/DiamondBond/q2-pod/blob/1.9.6/patch/scrobble.c).
 
 ## Limits (for the README)
 
