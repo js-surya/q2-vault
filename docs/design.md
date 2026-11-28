@@ -176,13 +176,19 @@ Vault
 
 ### For app makers
 
-- **Client**: a Go package, `vault.Get() ([]byte, error)`, `vault.Put([]byte) error`, `vault.Delete()`,
-  with `vault.ErrNoVault` when no Vault is installed, and the 5 s retry. Other languages: the protocol above.
-- **`q2app`:** `needs=vault` (Q2 Pod 1.9.6 and later; older firmware ignores it).
-- **Moving in:** at start, with a Vault and an old plain file: `put` its contents, `get` and compare, then delete
-  the plain file. With no Vault, keep using the plain file.
-- **Advice:** keep tokens, not passwords; Sign Out calls `delete`; call `prctl(PR_SET_DUMPABLE, 0)` at start so
-  other uid 1000 apps can't read its memory.
+The [README's integration guide](../README.md#for-app-makers) covers the 1.9.6 manifest, executable
+identity, client errors, migration and Sign Out. A client keeps `needs=vault` in its `q2app`; it does
+not declare `secrets=1`, which advertises a firmware credential provider. An app needs no root access
+just to call Vault.
+
+The firmware launches dependencies before the client without waiting for their sockets. The Go
+client handles a starting Vault with its bounded retry. Dependencies are one level deep, so every
+client should list Vault directly. Keep a live launcher pid in `/tmp/q2-<id>` for idle tracking and
+keep the same id and `/mnt/mmc/.<id>/q2-<id>` executable path across updates.
+
+Migration uses `put`, `get` and an exact byte comparison before removing a plain file. Sign Out calls
+`delete`; a temporary failure leaves a pending deletion to retry before restoring any old sealed
+login. The protocol and limits remain Q2VAULT/1, one opaque entry per app, 1 byte to 16 KB per `put`.
 
 ### Firmware integration (Q2 Pod 1.9.6)
 
