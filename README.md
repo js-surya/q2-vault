@@ -19,7 +19,15 @@ back only its own login, over a Unix socket. It comes with a small Go package, `
   private keys and its log key go into the Vault, and its working folder moves to RAM, so nothing of it
   but received files stays on the card. Its login stays in the Q2's internal storage.
 
-- **Q2 Pod's scrobbling** (with firmware that supports it): the Last.fm and ListenBrainz logins from `.scrobble.ini` are kept in the Vault, as "Q2 Pod (scrobbling)" on its page. Q2 Pod's own program, on the read-only system partition and running as root, is the one caller that isn't a card app.
+- **Q2 Pod's scrobbling** (Q2 Pod 1.9.6 and later): the Last.fm and ListenBrainz logins from `.scrobble.ini` are kept in the Vault, as "Q2 Pod (scrobbling)" on its page. The Vault's `q2app` says `secrets=1`, the key that firmware looks for: it names no app, so any app with that key would be used the same way. Q2 Pod's own program, on the read-only system partition and running as root, is the one caller that isn't a card app.
+
+On 1.9.6, scrobbling starts the Vault when needed. After a successful upload saves and verifies the
+logins, **Upload Scrobbles** offers to remove them from `.scrobble.ini`. Last.fm’s API key and secret
+stay in that file; the Vault keeps the account’s session key (or password) and ListenBrainz token.
+
+If moving from development firmware that wrote `VAULT=1` in `.scrobble.ini`, back up the file and
+change those markers to `SECRETS=1` for 1.9.6. Last.fm also needs its `API_KEY` and `API_SECRET`
+in the `[LASTFM]` section; keep any saved account credentials in the Vault.
 
 Your app can too: see [For app makers](#for-app-makers).
 
@@ -37,8 +45,8 @@ service, and for the makers of those apps. Playback never waits on it: there is 
 ### How it runs
 
 - **It opens when it is needed.** With `needs=vault` in an app's `q2app`, the firmware starts the Vault
-  before the app. That `needs=` key is **planned**: it has been proposed for Q2 Pod and is not in any
-  release yet. Until then the Vault starts with Wi-Fi (`wifi=1`), or when you open its row, and apps
+  before the app. Q2 Pod 1.9.6 supports `needs=` and the App Store installs the needed apps with the app.
+  On older firmware the Vault starts with Wi-Fi (`wifi=1`), or when you open its row, and apps
   that find no Vault use their own plain file as before.
 - **It closes itself only on firmware with `needs=`** (the firmware lists `needs` in
   `/tmp/q2-addon.caps`): 30 seconds after the last app that uses it stops, 60 seconds after you last
@@ -88,8 +96,8 @@ service, and for the makers of those apps. Playback never waits on it: there is 
 - **Any app can rewrite the Vault's own files on the card** (`.vault/q2-vault`, `run`), which are
   exFAT like the rest of it, and so run as root at the Vault's next start. That is true of every
   `root=1` card app on today's firmware, not only the Vault.
-- **Card apps' logins only.** Music, settings and caches are not encrypted, and the firmware's own
-  logins (`.scrobble.ini`) are out of scope: they need firmware code.
+- **Logins only.** Music, settings and caches are not encrypted. Of the firmware's own logins, only
+  scrobbling's are kept, and only on firmware that supports it.
 - **Swapping cards:** the other card's logins stay on that card; on this one, apps sign in again.
 
 ## For app makers
@@ -119,8 +127,8 @@ secret, err := vault.Get()
 | `ErrNotVault` | something else owns the socket | use your own plain file, warn, and never migrate into it or delete the plain file |
 | `ErrRefused`, `ErrTooLarge`, `ErrBadRequest` | a bug, or an app the Vault doesn't know | don't retry |
 
-- **`q2app`:** add `needs=vault` once the firmware supports it (planned). An app works unchanged where no
-  Vault is installed.
+- **`q2app`:** add `needs=vault` for Q2 Pod 1.9.6 and later. Older firmware ignores the key. An app
+  works unchanged where no Vault is installed.
 - **Moving a plain file in:** at start, with a Vault and an old plain login file, `Put` its contents, `Get`
   them back and compare exact bytes with the file, and only then delete the plain file. If anything fails,
   leave the plain file alone.
