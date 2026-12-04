@@ -30,7 +30,7 @@
 // Fallback: with no Vault installed (ErrNoVault) keep using your own plain
 // file. Get, Put and Delete answer ErrNoVault at once when the Vault is not
 // installed. When it is installed but the socket does not answer, they retry
-// every 250 ms for up to 5 s while its launcher runs (/tmp/q2-vault names a
+// every 250 ms for up to 15 s while its launcher runs (/tmp/q2-vault names a
 // live pid: it may be starting), then return ErrNoVault; with no launcher
 // running they return ErrNoVault at once.
 //
@@ -96,7 +96,7 @@ var (
 	ProcRoot = "/proc"
 
 	retryEvery = 250 * time.Millisecond
-	retryFor   = 5 * time.Second
+	retryFor   = 15 * time.Second
 
 	requestTimeout = 10 * time.Second
 

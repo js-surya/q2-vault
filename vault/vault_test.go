@@ -277,7 +277,7 @@ func TestDefaults(t *testing.T) {
 		PidFile != "/tmp/q2-vault" || ProcRoot != "/proc" {
 		t.Fatal("paths")
 	}
-	if retryEvery != 250*time.Millisecond || retryFor != 5*time.Second {
+	if retryEvery != 250*time.Millisecond || retryFor != 15*time.Second {
 		t.Fatal("retry")
 	}
 }

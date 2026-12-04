@@ -131,7 +131,7 @@ answer:   Q2VAULT/1\n<status>\n[body]    status: ok | none | refused | too-large
 - **Starting:** with `needs=vault` the firmware starts the Vault before an app that needs it. Without it,
   `wifi=1` starts it when Wi-Fi connects, and opening its row starts it as any card app.
 - **An app that finds no socket:** if `.vault/q2-vault` exists and the launcher's `/tmp/q2-vault` names a
-  live pid, it retries for up to 5 s (the Vault may be starting); if not, or still no socket, it uses its
+  live pid, it retries for up to 15 s (the Vault may be starting); if not, or still no socket, it uses its
   own file as before ("not now": no migration; a Sign Out's `delete` is retried later).
 - **Closing itself:** every 5 s the Vault checks the pid files `/tmp/q2-<id>` (alive: the pid exists) of the card
   apps whose `q2app` says `needs=vault`, a list it reads at start and again every 60 s (not every 5 s: card reads).
@@ -243,7 +243,7 @@ The Go module layout, the page's exact wording, logging (no secret or key ever l
 ## Calls made in this design (check while reading)
 
 - Sealed logins in `.q2vault/`, apart from the app's folder `.vault/`.
-- 16 KB cap per app; a 5 s retry for an app that finds no socket yet; idle exit after 30 s (60 s after the page).
+- 16 KB cap per app; a 15 s retry for an app that finds no socket yet; idle exit after 30 s (60 s after the page).
 - `q2app` reread every 60 s, not every 5 s.
 - A removed Vault keeps its key when it wasn't running, so a reinstall keeps the logins.
 - An unreadable sealed file answers `none` and is kept as `.bad`.

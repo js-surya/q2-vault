@@ -158,7 +158,7 @@ secret, err := vault.Get()
 - `Get() ([]byte, error)`, `Put([]byte) error` (1 byte to 16 KB), `Delete() error` (succeeds whether or
   not one existed).
 - With no Vault installed (`/mnt/mmc/.vault/q2-vault` missing) the calls return `ErrNoVault` at once. With
-  it installed but not answering, they retry every 250 ms for up to 5 s while its launcher runs
+  it installed but not answering, they retry every 250 ms for up to 15 s while its launcher runs
   (`/tmp/q2-vault` names a live pid: it may be starting), then return `ErrNoVault`; with no launcher
   running, `ErrNoVault` at once.
 - **`ErrNoVault` while the Vault is installed means "not now"** (it is closed: on firmware without
