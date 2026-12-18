@@ -41,7 +41,7 @@ belongs to.
 
 ## Constraints (from Q2 Pod's main, checked)
 
-- Card apps live in `.<id>/` (id: 1–15 of `a-z0-9-`) with `q2app`, `run` and `q2-<id>`; the launcher leaves its
+- Card apps live in `.<id>/`, or from Q2 Pod 2.0.6 in `.q2/apps/<id>/` with `relocatable=1` (id: 1–15 of `a-z0-9-`) with `q2app`, `run` and `q2-<id>`; the launcher leaves its
   pid in `/tmp/q2-<id>` and removes it as it ends; a TERM stops it (`docs/internals.md`, card apps).
 - `run` is started as uid 1000 unless `q2app` has `root=1` (`patch/app_user.c`).
 - `wifi=1` apps start when Wi-Fi connects (at boot too, once the card is mounted) and stop 10 s after it drops; an
@@ -119,7 +119,8 @@ answer:   Q2VAULT/1\n<status>\n[body]    status: ok | none | refused | too-large
 ### Who is asking
 
 1. The kernel's peer credentials on the socket give the caller's pid (it can't be faked).
-2. `/proc/<pid>/exe` must be `/mnt/mmc/.<id>/q2-<id>`, with `<id>` a valid card app id and the same id twice. The
+2. `/proc/<pid>/exe` must be `/mnt/mmc/.<id>/q2-<id>`, or `/mnt/mmc/.q2/apps/<id>/q2-<id>` (where Q2 Pod 2.0.6
+   keeps an app whose `q2app` says `relocatable=1`), with `<id>` a valid card app id and the same id twice. The
    id names the entry. Q2 Pod’s `/release/bin/demo`, with uid 0 from the kernel’s peer credentials, instead
    uses the reserved id `q2pod`; a card app cannot claim it. Anything else, the Vault’s own binary included,
    is `refused`. The caller must share the Vault’s mount namespace when available, and its running inode
@@ -150,7 +151,7 @@ answer:   Q2VAULT/1\n<status>\n[body]    status: ok | none | refused | too-large
 ### A removed app's login
 
 The App Store deletes an app's folder, not `.q2vault/<id>.sealed`. At each start the Vault checks each sealed
-file's `.<id>/q2-<id>`. A missing one is written to `state.json` with today's date, shown on the page as
+file's `.<id>/q2-<id>` and `.q2/apps/<id>/q2-<id>`. One missing from both is written to `state.json` with today's date, shown on the page as
 "(not installed)", and deleted once it's still missing 7 days later. Not at once: an App Store update moves an
 app's files briefly, a swapped card makes every app look missing, and a same-day reinstall should keep the login.
 An app that's back is taken off the list. The reserved `q2pod` entry is always treated as installed;
@@ -184,7 +185,8 @@ just to call Vault.
 The firmware launches dependencies before the client without waiting for their sockets. The Go
 client handles a starting Vault with its bounded retry. Dependencies are one level deep, so every
 client should list Vault directly. Keep a live launcher pid in `/tmp/q2-<id>` for idle tracking and
-keep the same id and `/mnt/mmc/.<id>/q2-<id>` executable path across updates.
+keep the same id across updates, and run as `q2-<id>` from the app's own folder (`/mnt/mmc/.<id>/`, or
+`/mnt/mmc/.q2/apps/<id>/` once Q2 Pod 2.0.6 has moved a `relocatable=1` app there).
 
 Migration uses `put`, `get` and an exact byte comparison before removing a plain file. Sign Out calls
 `delete`; a temporary failure leaves a pending deletion to retry before restoring any old sealed

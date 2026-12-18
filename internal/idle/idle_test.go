@@ -144,3 +144,20 @@ func TestTrackerRace(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// Q2 Pod 2.0.6 keeps relocatable=1 apps in .q2/apps/<id>.
+func TestUsersRelocated(t *testing.T) {
+	card, sealed := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(card, ".one", "q2app"), "needs=vault\n")
+	write(t, filepath.Join(card, ".q2", "apps", "moved", "q2app"), "name=Moved\nneeds=vault\n")
+	write(t, filepath.Join(card, ".q2", "apps", "plain", "q2app"), "name=Plain\n")
+	write(t, filepath.Join(card, ".q2", "apps", "vault", "q2app"), "needs=vault\n")
+	write(t, filepath.Join(card, ".q2", "apps", "Bad", "q2app"), "needs=vault\n")
+	write(t, filepath.Join(card, ".q2", "apps", "one", "q2app"), "needs=vault\n")
+	write(t, filepath.Join(card, ".q2", "q2app"), "needs=vault\n")
+	got := Users(card, sealed)
+	sort.Strings(got)
+	if want := []string{"moved", "one"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}

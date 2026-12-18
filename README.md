@@ -73,7 +73,8 @@ service, and for the makers of those apps. Playback never waits on it: there is 
 
 - A card read on a computer, over USB storage, or through a file manager shows no logins, only ciphertext.
 - Each app can get only its own login: the request carries no app name; the Vault finds out who asks from
-  the kernel (the caller's pid, then `/proc/<pid>/exe`, which must be `/mnt/mmc/.<id>/q2-<id>`).
+  the kernel (the caller's pid, then `/proc/<pid>/exe`, which must be `/mnt/mmc/.<id>/q2-<id>`, or
+  `/mnt/mmc/.q2/apps/<id>/q2-<id>` for an app Q2 Pod 2.0.6 has moved there).
 - A sealed file renamed to another app's id does not open. A file that won't open answers "nothing saved"
   and is kept as `<id>.sealed.bad`, never silently deleted.
 - Writes are whole or not at all: a power cut or a pulled card leaves the old login.
@@ -90,7 +91,9 @@ service, and for the makers of those apps. Playback never waits on it: there is 
   being read elsewhere, not from a hostile app on the Q2. Only install apps you trust.
 - **Identity is the running binary.** An app that starts another app's real binary under its own control
   (a debugger, or `LD_PRELOAD` for a dynamically linked binary) gets past it. An app that overwrites
-  another app's binary on the card would be handed that app's login at its next start.
+  another app's binary on the card would be handed that app's login at its next start. So would one
+  that puts its own file where the Vault also looks for that app (`.<id>/` or `.q2/apps/<id>/`) and
+  runs it.
 - **While the Vault isn't running, another app could listen on its socket path.** The client therefore
   refuses a socket not owned by root and sends nothing.
 - **Any app can rewrite the Vault's own files on the card** (`.vault/q2-vault`, `run`), which are
@@ -109,7 +112,9 @@ the same Q2VAULT/1 protocol.
 ### Manifest and app identity
 
 For an app whose id is `example`, install the running binary as `/mnt/mmc/.example/q2-example` and
-add this to `/mnt/mmc/.example/q2app` alongside its other settings:
+add this to `/mnt/mmc/.example/q2app` alongside its other settings. With `relocatable=1`, Q2 Pod 2.0.6
+moves the folder to `/mnt/mmc/.q2/apps/example/`; the app keeps its id and its saved login there (Vault
+q2-v0.5 or later).
 
 ```ini
 name=Example

@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"q2-vault/internal/card"
 	"q2-vault/internal/idle"
 	"q2-vault/internal/missing"
 	"q2-vault/internal/pages"
@@ -332,8 +333,12 @@ func sweep(st *store.Store, cfg config) map[string]time.Time {
 		if id == proto.SystemID { // Q2 Pod itself: no card folder, never removed
 			return true
 		}
-		_, err := os.Stat(filepath.Join(cfg.Card, "."+id, "q2-"+id))
-		return err == nil
+		for _, dir := range card.Dirs(cfg.Card, id) { // at the top level, or moved into .q2/apps
+			if _, err := os.Stat(filepath.Join(dir, "q2-"+id)); err == nil {
+				return true
+			}
+		}
+		return false
 	}
 	for _, id := range missing.Sweep(&s, ids, installed, cfg.Now()) {
 		if err := st.Delete(id); err != nil {
@@ -503,20 +508,15 @@ func (n *names) Get() map[string]string {
 }
 
 // readNames reads name= from the q2app of each app on the card.
-func readNames(card string) map[string]string {
+func readNames(root string) map[string]string {
 	out := map[string]string{proto.SystemID: "Q2 Pod (scrobbling)"}
-	des, err := os.ReadDir(card)
-	if err != nil {
-		return out
-	}
-	for _, de := range des {
-		id, ok := strings.CutPrefix(de.Name(), ".")
-		if !ok || id == "" || !de.IsDir() || id == proto.SystemID { // Q2 Pod's row keeps its own name
-			continue
+	card.Each(root, func(id, dir string) {
+		if _, done := out[id]; done { // Q2 Pod's row keeps its own name; a moved app's is read first
+			return
 		}
-		b, err := os.ReadFile(filepath.Join(card, de.Name(), "q2app"))
+		b, err := os.ReadFile(filepath.Join(dir, "q2app"))
 		if err != nil {
-			continue
+			return
 		}
 		for _, line := range strings.Split(string(b), "\n") {
 			if v, ok := strings.CutPrefix(strings.TrimSuffix(line, "\r"), "name="); ok {
@@ -526,6 +526,6 @@ func readNames(card string) map[string]string {
 				break
 			}
 		}
-	}
+	})
 	return out
 }

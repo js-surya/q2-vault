@@ -661,3 +661,59 @@ func TestRefusedCallersCantHoldTheLine(t *testing.T) {
 	}
 	t.Fatalf("valid caller after 40 refused ones: %q for %v", got, time.Since(start))
 }
+
+// Q2 Pod 2.0.6 moves an app whose q2app says relocatable=1 into .q2/apps/<id>.
+func TestAppIDRelocated(t *testing.T) {
+	R := withCard(t)
+	touch(t, R+"/.q2/apps/plex/q2-plex")
+	touch(t, R+"/.q2/apps/vault/q2-vault")
+	touch(t, R+"/.q2/apps/q2pod/q2-q2pod")
+	touch(t, R+"/.q2/q2-q2")
+	touch(t, R+"/.q2/store/plex/q2-plex")
+	cases := []struct {
+		target string
+		id     string
+		ok     bool
+	}{
+		{R + "/.q2/apps/plex/q2-plex", "plex", true},
+		{R + "/.q2/apps/plex/q2-plex (deleted)", "plex", true},
+		{R + "/.q2/apps/plex/q2-other", "", false},
+		{R + "/.q2/apps/vault/q2-vault", "", false},
+		{R + "/.q2/apps/q2pod/q2-q2pod", "", false},
+		{R + "/.q2/apps/.plex/q2-plex", "", false},
+		{R + "/.q2/apps/plex/sub/q2-plex", "", false},
+		{R + "/.q2/apps/Plex/q2-Plex", "", false},
+		{R + "/.q2/store/plex/q2-plex", "", false},
+		{R + "/.q2/q2-q2", "", false}, // Q2 Pod's own folder is no card app's
+		{R + "/q2/apps/plex/q2-plex", "", false},
+	}
+	for _, c := range cases {
+		root := fakeProc(t, 100, c.target)
+		id, err := AppID(root, 100, 1000)
+		if c.ok && (err != nil || id != c.id) {
+			t.Errorf("%q: %q %v", c.target, id, err)
+		}
+		if !c.ok && err == nil {
+			t.Errorf("%q should be refused, got %q", c.target, id)
+		}
+	}
+}
+
+// A relocated caller is checked against the file in its own folder, not against a copy of the app
+// left at the card's top level.
+func TestAppIDRelocatedInode(t *testing.T) {
+	R := withCard(t)
+	touch(t, R+"/.q2/apps/plex/q2-plex")
+	touch(t, R+"/.plex/q2-plex")
+	root := fakeProc(t, 7, R+"/.q2/apps/plex/q2-plex")
+	old := exeStat
+	t.Cleanup(func() { exeStat = old })
+	exeStat = func(string) (os.FileInfo, error) { return os.Stat(R + "/.plex/q2-plex") }
+	if id, err := AppID(root, 7, 1000); err == nil {
+		t.Errorf("the top-level copy's inode accepted as %q", id)
+	}
+	exeStat = func(string) (os.FileInfo, error) { return os.Stat(R + "/.q2/apps/plex/q2-plex") }
+	if id, err := AppID(root, 7, 1000); err != nil || id != "plex" {
+		t.Errorf("same inode: %q %v", id, err)
+	}
+}

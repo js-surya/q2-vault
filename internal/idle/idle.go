@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"q2-vault/internal/card"
 )
 
 var idRe = regexp.MustCompile(`^[a-z0-9-]{1,15}$`)
@@ -49,9 +51,9 @@ func needsVault(text string) bool {
 	return false
 }
 
-// Users lists the apps that use the Vault: those whose .<id>/q2app says
-// needs=vault, plus those with a <id>.sealed file. Never includes "vault".
-func Users(card, sealedDir string) []string {
+// Users lists the apps that use the Vault: those whose q2app (in .<id> or
+// .q2/apps/<id> on the card root) says needs=vault, plus those with a <id>.sealed file. Never includes "vault".
+func Users(root, sealedDir string) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(id string) {
@@ -60,21 +62,11 @@ func Users(card, sealedDir string) []string {
 			out = append(out, id)
 		}
 	}
-	if entries, err := os.ReadDir(card); err == nil {
-		for _, e := range entries {
-			id, ok := strings.CutPrefix(e.Name(), ".")
-			if !ok || !idRe.MatchString(id) {
-				continue
-			}
-			b, err := os.ReadFile(filepath.Join(card, e.Name(), "q2app"))
-			if err != nil {
-				continue
-			}
-			if needsVault(string(b)) {
-				add(id)
-			}
+	card.Each(root, func(id, dir string) {
+		if b, err := os.ReadFile(filepath.Join(dir, "q2app")); err == nil && needsVault(string(b)) {
+			add(id)
 		}
-	}
+	})
 	if entries, err := os.ReadDir(sealedDir); err == nil {
 		for _, e := range entries {
 			if id, ok := strings.CutSuffix(e.Name(), ".sealed"); ok {

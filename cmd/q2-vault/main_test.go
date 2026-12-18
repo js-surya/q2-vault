@@ -803,3 +803,45 @@ func TestNamesQ2PodIgnoresACardFolder(t *testing.T) {
 		t.Fatalf("a .q2pod card folder renamed Q2 Pod's row to %q", got)
 	}
 }
+
+// Q2 Pod 2.0.6 keeps relocatable=1 apps in .q2/apps/<id>: such an app is installed, not missing.
+func TestSweepKeepsARelocatedApp(t *testing.T) {
+	cfg, clk := fixture(t)
+	cfg.Serve = asPlex
+	os.MkdirAll(cfg.Sealed, 0o700)
+	os.WriteFile(filepath.Join(cfg.Sealed, "moved.sealed"), []byte("x"), 0o600)
+	os.MkdirAll(filepath.Join(cfg.Card, ".q2", "apps", "moved"), 0o755)
+	os.WriteFile(filepath.Join(cfg.Card, ".q2", "apps", "moved", "q2-moved"), []byte("bin"), 0o755)
+	os.MkdirAll(cfg.Keys, 0o700)
+	st := missing.State{Missing: map[string]time.Time{"moved": clk.Now().Add(-8 * 24 * time.Hour)}}
+	if err := st.Save(filepath.Join(cfg.Keys, "state.json")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := start(t, ctx, cfg)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !exists(filepath.Join(cfg.Sealed, "moved.sealed")) {
+		t.Fatal("the login of an app in .q2/apps swept")
+	}
+	got, _ := missing.Load(filepath.Join(cfg.Keys, "state.json"))
+	if _, ok := got.Missing["moved"]; ok {
+		t.Fatal("an app in .q2/apps still counted as missing")
+	}
+}
+
+func TestNamesRelocated(t *testing.T) {
+	card := t.TempDir()
+	os.MkdirAll(filepath.Join(card, ".q2", "apps", "moved"), 0o755)
+	os.WriteFile(filepath.Join(card, ".q2", "apps", "moved", "q2app"), []byte("name=Moved App\n"), 0o644)
+	os.MkdirAll(filepath.Join(card, ".q2", "apps", "q2pod"), 0o755)
+	os.WriteFile(filepath.Join(card, ".q2", "apps", "q2pod", "q2app"), []byte("name=Free Themes\n"), 0o644)
+	os.MkdirAll(filepath.Join(card, ".plex"), 0o755)
+	os.WriteFile(filepath.Join(card, ".plex", "q2app"), []byte("name=Plex\n"), 0o644)
+	got := readNames(card)
+	if got["moved"] != "Moved App" || got["plex"] != "Plex" || got["q2pod"] != "Q2 Pod (scrobbling)" {
+		t.Fatalf("names: %v", got)
+	}
+}

@@ -4,9 +4,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
+
+	"q2-vault/internal/card"
 )
 
 // cardRoot is where card apps live; a variable so tests can use a temp dir.
@@ -18,8 +19,6 @@ var selfNS = "/proc/self/ns/mnt"
 // exeStat follows /proc/<pid>/exe's magic link to the real inode.
 var exeStat = os.Stat
 
-var idRe = regexp.MustCompile(`^[a-z0-9-]{1,15}$`)
-
 // SystemID is Q2 Pod's own id: the firmware's program, systemExe, run as root, asks as it (its
 // scrobbling logins). No card app can have it: its folder .q2pod is refused.
 const SystemID = "q2pod"
@@ -28,7 +27,7 @@ const SystemID = "q2pod"
 var systemExe = "/release/bin/demo"
 
 // AppID names the card app running as pid: its /proc/<pid>/exe must be
-// exactly /mnt/mmc/.<id>/q2-<id> with the same valid id twice. The Vault's
+// exactly /mnt/mmc/.<id>/q2-<id> or /mnt/mmc/.q2/apps/<id>/q2-<id>, with the same valid id twice. The Vault's
 // own binary and everything else is an error. Q2 Pod's own program, systemExe, is SystemID
 // when uid, the caller's at connect from the kernel (SO_PEERCRED), is root.
 func AppID(procRoot string, pid, uid int) (string, error) {
@@ -48,16 +47,21 @@ func AppID(procRoot string, pid, uid int) (string, error) {
 		}
 		dir, want = SystemID, systemExe
 	} else {
-		rest, ok := strings.CutPrefix(exe, cardRoot+"/.")
+		// A card app's own folder: .<id> at the card's top level, or .q2/apps/<id> (Q2 Pod 2.0.6
+		// moves an app whose q2app says relocatable=1 there). The id is the same in either.
+		rest, ok := strings.CutPrefix(exe, cardRoot+"/"+card.Apps+"/")
+		if !ok {
+			rest, ok = strings.CutPrefix(exe, cardRoot+"/.")
+		}
 		if !ok {
 			return "", errors.New("proto: not a card app")
 		}
 		var file string
 		dir, file, ok = strings.Cut(rest, "/")
-		if !ok || !idRe.MatchString(dir) || dir == "vault" || dir == SystemID || file != "q2-"+dir {
+		if !ok || !card.ValidID(dir) || dir == "vault" || dir == SystemID || file != "q2-"+dir {
 			return "", errors.New("proto: not a card app")
 		}
-		want = cardRoot + "/." + dir + "/q2-" + dir
+		want = exe // the card file the caller says it runs: its inode is checked below
 	}
 	// The path alone can be faked from a private mount namespace (an app
 	// mounting its own file there). (a) Same mount namespace as the Vault, if
